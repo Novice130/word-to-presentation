@@ -1,0 +1,511 @@
+import io
+import re
+import os
+import uuid
+import shutil
+import subprocess
+import tempfile
+from flask import Flask, request, render_template, send_file, jsonify, send_from_directory
+from werkzeug.utils import secure_filename
+from docx import Document
+from pptx import Presentation
+from pptx.util import Inches, Pt
+from pptx.enum.text import PP_ALIGN
+import PyPDF2
+
+app = Flask(__name__)
+
+
+def split_into_blocks(doc):
+    paragraphs = [p.text.rstrip() for p in doc.paragraphs]
+    blocks = []
+    buf = []
+    for p in paragraphs:
+        if p.strip() == "":
+            if buf:
+                blocks.append("\n".join(buf).strip())
+                buf = []
+        else:
+            buf.append(p)
+    if buf:
+        blocks.append("\n".join(buf).strip())
+    return blocks
+
+
+def split_text_blocks(text):
+    pieces = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    return pieces
+
+
+def classify_block(block):
+    lines = [l.rstrip() for l in block.splitlines() if l.strip()]
+    # match options like: A.  a)  a.)  A )  a. )
+    option_pattern = re.compile(r'^\s*([A-Za-z])\s*(?:[.\)])+\s*(.*)$')
+    has_options = any(option_pattern.match(l) for l in lines)
+    has_blank = any('_' in l for l in lines)
+    if has_options:
+        # separate question (lines before first option) and options
+        q_lines = []
+        options = []
+        for l in lines:
+            m = option_pattern.match(l)
+            if m:
+                label = m.group(1).upper()
+                content = m.group(2).strip()
+                # reattach label as 'A) ' prefix to preserve labels in output
+                options.append(f"{label}) {content}")
+            else:
+                if not options:
+                    q_lines.append(l.strip())
+        question = ' '.join(q_lines).strip()
+        return {'type': 'mcq', 'question': question or lines[0], 'options': options}
+    if has_blank:
+        return {'type': 'fill', 'question': ' '.join(lines)}
+    return {'type': 'short', 'question': ' '.join(lines)}
+
+
+def parse_docx(stream):
+    doc = Document(stream)
+    blocks = split_into_blocks(doc)
+    title = None
+    q_blocks = []
+    if not blocks:
+        return None, []
+    # Heuristic: first block is title if short-ish (<=30 words)
+    first_words = len(blocks[0].split())
+    if first_words <= 30:
+        title = blocks[0]
+        remaining = blocks[1:]
+    else:
+        title = None
+        remaining = blocks
+
+    # Merge small following blocks that look like options into preceding question block
+    merged = []
+    opt_label_pattern = re.compile(r'^\s*[A-Za-z]\s*(?:[.\)])')
+    i = 0
+    while i < len(remaining):
+        cur = remaining[i]
+        j = i + 1
+        # append subsequent blocks that start with option labels or are short option-like lines
+        while j < len(remaining) and opt_label_pattern.search(remaining[j].splitlines()[0] if remaining[j].splitlines() else ''):
+            cur = cur + '\n' + remaining[j]
+            j += 1
+        merged.append(cur)
+        i = j
+    q_blocks = merged
+
+    questions = []
+    for b in q_blocks:
+        cls = classify_block(b)
+        questions.append(cls)
+
+    return title, questions
+
+
+def parse_pdf(stream):
+    reader = PyPDF2.PdfReader(stream)
+    text = []
+    for page in reader.pages:
+        try:
+            text.append(page.extract_text() or '')
+        except Exception:
+            text.append('')
+    full = '\n\n'.join(text)
+    blocks = split_text_blocks(full)
+    title = None
+    q_blocks = blocks
+    if blocks:
+        first_words = len(blocks[0].split())
+        if first_words <= 30:
+            title = blocks[0]
+            q_blocks = blocks[1:]
+
+    # Merge option-like following pieces into same question block (same logic as docx)
+    opt_label_pattern = re.compile(r'^\s*[A-Za-z]\s*(?:[.\)])')
+    merged = []
+    i = 0
+    while i < len(q_blocks):
+        cur = q_blocks[i]
+        j = i + 1
+        while j < len(q_blocks) and opt_label_pattern.search(q_blocks[j].splitlines()[0] if q_blocks[j].splitlines() else ''):
+            cur = cur + '\n' + q_blocks[j]
+            j += 1
+        merged.append(cur)
+        i = j
+
+    questions = [classify_block(b) for b in merged]
+    return title, questions
+
+
+def find_soffice():
+    # Try to find LibreOffice soffice executable
+    candidates = [
+        shutil.which('soffice'),
+        shutil.which('soffice.exe'),
+        r"C:\Program Files\LibreOffice\program\soffice.exe",
+        r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
+    ]
+    for c in candidates:
+        if c and os.path.exists(c):
+            return c
+    return None
+
+
+def convert_doc_to_docx(input_path):
+    soffice = find_soffice()
+    if not soffice:
+        raise RuntimeError('LibreOffice soffice not found. Install LibreOffice or add soffice to PATH')
+    outdir = os.path.dirname(input_path)
+    # run soffice headless to convert
+    cmd = [soffice, '--headless', '--convert-to', 'docx', '--outdir', outdir, input_path]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"soffice conversion failed: {proc.stderr}")
+    base = os.path.splitext(os.path.basename(input_path))[0]
+    converted = os.path.join(outdir, base + '.docx')
+    if not os.path.exists(converted):
+        raise RuntimeError('Converted file not found')
+    return converted
+
+
+def save_upload_temp(file_storage, suffix=''):
+    fd, path = tempfile.mkstemp(suffix=suffix)
+    os.close(fd)
+    file_storage.save(path)
+    return path
+
+
+def create_pptx(title, questions):
+    prs = Presentation()
+    blank_layout = prs.slide_layouts[6]
+    # Title slide
+    if title:
+        slide = prs.slides.add_slide(blank_layout)
+        left = top = Inches(1)
+        width = prs.slide_width - Inches(2)
+        height = prs.slide_height - Inches(2)
+        tx = slide.shapes.add_textbox(left, top, width, height)
+        tf = tx.text_frame
+        p = tf.paragraphs[0]
+        p.text = "\n\n" + title + "\n\n"
+        p.alignment = PP_ALIGN.CENTER
+        p.font.size = Pt(40)
+
+    # Layout params
+    # base margins
+    left = Inches(0.6)
+    right = Inches(0.6)
+    top_margin = Inches(0.4)
+    # user requested small pixel offsets: 20px right, 30px down
+    px_to_in = 1.0 / 96.0
+    extra_right = Inches(20 * px_to_in)
+    extra_down = Inches(30 * px_to_in)
+    bottom_margin = Inches(0.6)
+    usable_width_in = (prs.slide_width - left - right) / Inches(1)
+    usable_height_in = (prs.slide_height - top_margin - bottom_margin) / Inches(1)
+
+    def estimate_height_inches(text, font_pt, width_in, avg_chars_per_inch=8, line_mult=1.2):
+        if not text: 
+            return 0.0
+        chars = len(text)
+        # average characters per inch heuristic — lower value -> more conservative wrapping
+        chars_per_line = max(20, int(width_in * avg_chars_per_inch))
+        lines = (chars + chars_per_line - 1) // chars_per_line
+        height_in = lines * (font_pt * line_mult) / 72.0
+        return height_in
+
+    def split_text_to_fit(text, font_pt, width_in, max_height_in):
+        # naive split by characters using estimate function — returns list of chunks that fit
+        if not text:
+            return []
+        words = text.split()
+        chunks = []
+        cur = []
+        for w in words:
+            cur.append(w)
+            h = estimate_height_inches(' '.join(cur), font_pt, width_in)
+            if h > max_height_in:
+                # pop last word and finalize chunk
+                cur.pop()
+                if cur:
+                    chunks.append(' '.join(cur))
+                cur = [w]
+        if cur:
+            chunks.append(' '.join(cur))
+        return chunks
+
+    # Question slides
+    for q in questions:
+        slide = prs.slides.add_slide(blank_layout)
+
+        # Start with preferred font sizes and reduce if content doesn't fit
+        preferred_q_pt = 36
+        min_q_pt = 20
+        preferred_opt_pt = 26
+        min_opt_pt = 16
+
+        q_text = q.get('question', '')
+        opts = q.get('options', []) if q.get('type') == 'mcq' else []
+
+        # detect and remove any explicit answer line(s) present in the question text
+        existing_answer = None
+        if q_text:
+            q_lines = [ln for ln in q_text.splitlines() if ln.strip()]
+            tail_lines = []
+            while q_lines and (re.search(r'_{3,}', q_lines[-1]) or re.match(r'^\s*Answer[:\s]', q_lines[-1], re.I)):
+                tail_lines.insert(0, q_lines.pop())
+            if tail_lines:
+                existing_answer = '\n'.join(tail_lines).strip()
+            q_text = ' '.join(q_lines).strip()
+
+        q_pt = preferred_q_pt
+        opt_pt = preferred_opt_pt
+        fits = False
+        while q_pt >= min_q_pt:
+            # estimate heights
+            q_h = estimate_height_inches(q_text, q_pt, usable_width_in)
+            opts_h = 0.0
+            for o in opts:
+                opts_h += estimate_height_inches(o, opt_pt, usable_width_in)
+            blanks_h = 0.6 if q.get('type') in ('fill', 'short') else 0.0
+            total_h = q_h + opts_h + blanks_h
+            if total_h <= usable_height_in:
+                fits = True
+                break
+            # reduce sizes
+            q_pt -= 2
+            opt_pt = max(min_opt_pt, int(q_pt * 0.7))
+
+        # apply pixel offsets
+        place_left = left + extra_right
+        place_top = top_margin + extra_down
+
+        # prepare combined text (question + options) to try to fit inside one textbox
+        combined = q_text
+        if q['type'] == 'mcq' and opts:
+            combined = combined + '\n' + '\n'.join(opts)
+        elif q['type'] in ('fill', 'short'):
+            # include existing answer if present for estimation, otherwise placeholder
+            combined = combined + '\n' + (existing_answer or 'Answer:')
+
+        # first try to shrink font to fit in one textbox
+        q_pt_try = q_pt
+        fits_by_shrink = False
+        max_height_in = usable_height_in
+        while q_pt_try >= min_q_pt:
+            est_h = estimate_height_inches(combined, q_pt_try, usable_width_in)
+            if est_h <= max_height_in:
+                fits_by_shrink = True
+                break
+            q_pt_try -= 1
+
+        if fits_by_shrink:
+            # place everything in one textbox with reduced font
+            question_height = Inches(max(0.6, est_h))
+            txq = slide.shapes.add_textbox(place_left, place_top, prs.slide_width - left - right - extra_right, question_height)
+            tfq = txq.text_frame
+            # ensure wrapping and small internal margins so text wraps inside box
+            try:
+                tfq.word_wrap = True
+            except Exception:
+                pass
+            try:
+                tfq.margin_left = Pt(6)
+                tfq.margin_right = Pt(6)
+                tfq.margin_top = Pt(6)
+                tfq.margin_bottom = Pt(6)
+            except Exception:
+                pass
+            tfq.clear()
+            # set question paragraph
+            p_q = tfq.paragraphs[0]
+            p_q.text = q_text
+            p_q.font.size = Pt(q_pt_try)
+            p_q.space_after = Pt(2)
+            # append options or answer lines
+            if q['type'] == 'mcq' and opts:
+                for opt in opts:
+                    p = tfq.add_paragraph()
+                    p.text = opt
+                    p.level = 0
+                    p.font.size = Pt(max(min_opt_pt, int(q_pt_try * 0.7)))
+                    p.space_before = Pt(0)
+                    p.space_after = Pt(0)
+            elif q['type'] == 'fill':
+                p = tfq.add_paragraph()
+                if existing_answer:
+                    p.text = existing_answer
+                else:
+                    p.text = 'Answer: __________________________'
+                p.font.size = Pt(max(18, int(q_pt_try * 0.6)))
+            else:
+                p = tfq.add_paragraph()
+                if existing_answer:
+                    p.text = existing_answer
+                else:
+                    p.text = 'Answer:'
+                p.font.size = Pt(max(18, int(q_pt_try * 0.6)))
+        else:
+            # cannot fit by shrinking; split into chunks (split by words) and create slides
+            q_chunks = split_text_to_fit(q_text, q_pt, usable_width_in, usable_height_in)
+            if not q_chunks:
+                q_chunks = ['']
+
+            for ci, chunk in enumerate(q_chunks):
+                if ci > 0:
+                    slide = prs.slides.add_slide(blank_layout)
+                chunk_h_in = estimate_height_inches(chunk, q_pt, usable_width_in)
+                question_height = Inches(max(0.6, chunk_h_in))
+                txq = slide.shapes.add_textbox(place_left, place_top, prs.slide_width - left - right - extra_right, question_height)
+                tfq = txq.text_frame
+                # ensure wrapping and small internal margins so text wraps inside box
+                try:
+                    tfq.word_wrap = True
+                except Exception:
+                    pass
+                try:
+                    tfq.margin_left = Pt(6)
+                    tfq.margin_right = Pt(6)
+                    tfq.margin_top = Pt(6)
+                    tfq.margin_bottom = Pt(6)
+                except Exception:
+                    pass
+                tfq.clear()
+                p_q = tfq.paragraphs[0]
+                p_q.text = chunk
+                p_q.font.size = Pt(q_pt)
+                p_q.space_after = Pt(2)
+
+                if ci == len(q_chunks) - 1:
+                    if q['type'] == 'mcq' and opts:
+                        for opt in opts:
+                            p = tfq.add_paragraph()
+                            p.text = opt
+                            p.level = 0
+                            p.font.size = Pt(opt_pt)
+                            p.space_before = Pt(0)
+                            p.space_after = Pt(0)
+                    elif q['type'] == 'fill':
+                        p = tfq.add_paragraph()
+                        if existing_answer:
+                            p.text = existing_answer
+                        else:
+                            p.text = 'Answer: __________________________'
+                        p.font.size = Pt(max(18, int(q_pt * 0.6)))
+                    else:
+                        p = tfq.add_paragraph()
+                        if existing_answer:
+                            p.text = existing_answer
+                        else:
+                            p.text = 'Answer:'
+                        p.font.size = Pt(max(18, int(q_pt * 0.6)))
+
+    bio = io.BytesIO()
+    prs.save(bio)
+    bio.seek(0)
+    return bio
+
+
+@app.route('/', methods=['GET'])
+def index():
+    return render_template('index.html')
+
+
+@app.route('/convert', methods=['POST'])
+def convert():
+    f = request.files.get('file')
+    if not f:
+        return 'No file uploaded', 400
+    filename = f.filename or ''
+    lower = filename.lower()
+    temp_paths = []
+    try:
+        if lower.endswith('.pdf') or f.mimetype == 'application/pdf':
+            title, questions = parse_pdf(f.stream)
+        elif lower.endswith('.doc') or f.mimetype in ('application/msword', 'application/vnd.ms-word'):
+            # save, convert, then parse
+            path = save_upload_temp(f, suffix='.doc')
+            temp_paths.append(path)
+            try:
+                converted = convert_doc_to_docx(path)
+            except Exception as e:
+                return f'Error converting .doc: {e}', 500
+            with open(converted, 'rb') as convf:
+                title, questions = parse_docx(convf)
+        else:
+            # treat as docx
+            title, questions = parse_docx(f)
+    finally:
+        for p in temp_paths:
+            try:
+                os.remove(p)
+            except Exception:
+                pass
+    pptx_io = create_pptx(title, questions)
+    # Use uploaded file's base name for download (sanitized), preserve .pptx
+    base = os.path.splitext(filename)[0] if filename else ''
+    safe_base = secure_filename(base) or 'converted'
+    download_name = safe_base + '.pptx'
+    return send_file(pptx_io, as_attachment=True, download_name=download_name, mimetype='application/vnd.openxmlformats-officedocument.presentationml.presentation')
+
+
+@app.route('/uploads/<path:filename>')
+def uploaded_file(filename):
+    uploads_dir = os.path.join(os.path.dirname(__file__), 'uploads')
+    return send_from_directory(uploads_dir, filename)
+
+
+@app.route('/preview', methods=['POST'])
+def preview():
+    f = request.files.get('file')
+    if not f:
+        return jsonify({'error': 'no file'}), 400
+    filename = secure_filename(f.filename or str(uuid.uuid4()))
+    lower = filename.lower()
+    uploads_dir = os.path.join(os.path.dirname(__file__), 'uploads')
+    os.makedirs(uploads_dir, exist_ok=True)
+    # Support .doc by converting to .docx first
+    if lower.endswith('.pdf') or f.mimetype == 'application/pdf':
+        save_name = f"{uuid.uuid4().hex}_{filename}"
+        path = os.path.join(uploads_dir, save_name)
+        f.save(path)
+        return jsonify({'type': 'pdf', 'url': f'/uploads/{save_name}'}), 200
+    elif lower.endswith('.doc') or f.mimetype in ('application/msword', 'application/vnd.ms-word'):
+        # save and convert
+        try:
+            tmp = save_upload_temp(f, suffix='.doc')
+            converted = convert_doc_to_docx(tmp)
+            with open(converted, 'rb') as convf:
+                title, questions = parse_docx(convf)
+        except Exception as e:
+            return jsonify({'error': 'could not convert .doc', 'msg': str(e)}), 400
+        finally:
+            try:
+                os.remove(tmp)
+            except Exception:
+                pass
+
+        snippet = ''
+        if title:
+            snippet += title + '\n\n'
+        for q in questions[:5]:
+            snippet += q.get('question', '')[:800] + '\n\n'
+        return jsonify({'type': 'docx', 'text': snippet}), 200
+    else:
+        # try docx
+        try:
+            title, questions = parse_docx(f)
+            snippet = ''
+            if title:
+                snippet += title + '\n\n'
+            # include first few questions as preview
+            for q in questions[:5]:
+                snippet += q.get('question','')[:800] + '\n\n'
+            return jsonify({'type': 'docx', 'text': snippet}), 200
+        except Exception as e:
+            return jsonify({'error': 'could not parse file', 'msg': str(e)}), 400
+
+
+if __name__ == '__main__':
+    app.run(debug=True)

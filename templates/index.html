@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DOCX → PPTX Converter</title>
+    <style>
+      body {
+        font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto,
+          "Helvetica Neue", Arial;
+        max-width: 760px;
+        margin: 40px auto;
+        background: linear-gradient(180deg, #f7fbff, #ffffff);
+        color: #0f172a;
+      }
+      .card {
+        border: 1px solid #e6eefc;
+        padding: 28px;
+        border-radius: 12px;
+        background: #ffffff;
+        box-shadow: 0 6px 18px rgba(14, 30, 60, 0.06);
+      }
+      .drop-area {
+        border: 2px dashed #bbb;
+        border-radius: 8px;
+        padding: 28px;
+        text-align: center;
+        cursor: pointer;
+        margin: 12px 0;
+        background: #fafafa;
+      }
+      .btn {
+        appearance: none;
+        border: 0;
+        padding: 10px 18px;
+        border-radius: 8px;
+        background: #2563eb;
+        color: #fff;
+        font-weight: 600;
+        cursor: pointer;
+        transition: transform 0.12s ease, box-shadow 0.12s ease;
+      }
+      .btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(37, 99, 235, 0.18);
+      }
+      .btn:active {
+        transform: translateY(0);
+      }
+      .drop-area.highlight {
+        border-color: #3b82f6;
+        background: #f0f8ff;
+      }
+      input[type="file"] {
+        display: none;
+      }
+      button {
+        padding: 10px 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>DOCX → PPTX Converter</h1>
+      <p>
+        Upload a Word (.docx) file containing questions (MCQ, fill-in, short
+        answers). Each question will become a slide. If your document has a
+        title separated by blank lines, it will be placed on its own slide.
+      </p>
+      <form
+        id="uploadForm"
+        action="/convert"
+        method="post"
+        enctype="multipart/form-data"
+      >
+        <label for="file">Select .docx or .pdf file</label>
+        <div id="dropArea" class="drop-area">
+          <p id="dropText">
+            Drag & drop your .docx or .pdf file here, or click to browse
+          </p>
+          <input
+            multiple
+            type="file"
+            name="file"
+            id="file"
+            accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            required
+          />
+          <div
+            id="fileInfo"
+            style="
+              margin-top: 8px;
+              color: #065f46;
+              font-weight: 600;
+              display: none;
+            "
+          ></div>
+        </div>
+        <div
+          id="preview"
+          class="preview"
+          style="
+            display: none;
+            margin-top: 12px;
+            padding: 12px;
+            border: 1px solid #eee;
+            border-radius: 6px;
+            background: #fff;
+          "
+        >
+          <div
+            id="previewGrid"
+            style="display: flex; flex-wrap: wrap; gap: 12px"
+          ></div>
+        </div>
+        <button id="convertBtn" type="submit" class="btn">
+          Convert to PPTX
+        </button>
+        <div
+          id="status"
+          style="
+            display: inline-block;
+            margin-left: 12px;
+            color: #0f172a;
+            font-weight: 600;
+          "
+        ></div>
+      </form>
+    </div>
+    <script>
+      const dropArea = document.getElementById("dropArea");
+      const fileInput = document.getElementById("file");
+      const previewBox = document.getElementById("preview");
+      const dropText = document.getElementById("dropText");
+      const convertBtn = document.getElementById("convertBtn");
+
+      ["dragenter", "dragover", "dragleave", "drop"].forEach((evt) =>
+        dropArea.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        })
+      );
+      ["dragenter", "dragover"].forEach((evt) =>
+        dropArea.addEventListener(evt, () =>
+          dropArea.classList.add("highlight")
+        )
+      );
+      ["dragleave", "drop"].forEach((evt) =>
+        dropArea.addEventListener(evt, () =>
+          dropArea.classList.remove("highlight")
+        )
+      );
+      dropArea.addEventListener("drop", (e) => {
+        if (e.dataTransfer.files.length) {
+          fileInput.files = e.dataTransfer.files;
+          handleFileSelected();
+        }
+      });
+      dropArea.addEventListener("click", () => fileInput.click());
+      fileInput.addEventListener("change", handleFileSelected);
+
+      async function handleFileSelected() {
+        const files = Array.from(fileInput.files || []);
+        const info = document.getElementById("fileInfo");
+        const grid = document.getElementById("previewGrid");
+        if (!files.length) return;
+        info.style.display = "block";
+        info.textContent = `Selected: ${files.length} file(s)`;
+        previewBox.style.display = "block";
+        grid.innerHTML = '<div style="width:100%">Generating previews...</div>';
+
+        grid.innerHTML = "";
+        for (const f of files) {
+          const card = document.createElement("div");
+          card.style.width = "240px";
+          card.style.border = "1px solid #eef2ff";
+          card.style.borderRadius = "6px";
+          card.style.overflow = "hidden";
+          card.style.background = "#fff";
+          card.style.boxShadow = "0 6px 12px rgba(2,6,23,0.04)";
+          const header = document.createElement("div");
+          header.style.padding = "8px";
+          header.style.fontSize = "13px";
+          header.style.fontWeight = "600";
+          header.textContent = f.name;
+          const body = document.createElement("div");
+          body.style.height = "160px";
+          body.style.display = "flex";
+          body.style.alignItems = "center";
+          body.style.justifyContent = "center";
+          body.innerHTML = '<em style="color:#6b7280">Loading preview...</em>';
+          card.appendChild(header);
+          card.appendChild(body);
+          grid.appendChild(card);
+
+          const fd = new FormData();
+          fd.append("file", f);
+          try {
+            const res = await fetch("/preview", { method: "POST", body: fd });
+            const j = await res.json();
+            if (j.type === "pdf") {
+              const url =
+                j.url && j.url.startsWith("/") ? j.url : "/" + (j.url || "");
+              body.innerHTML = `<iframe src="${url}" style="width:100%;height:100%;border:0"></iframe>`;
+            } else if (j.type === "docx") {
+              body.innerHTML = `<pre style="white-space:pre-wrap;padding:8px;margin:0;font-family:inherit;font-size:12px;color:#0f172a">${escapeHtml(
+                j.text || ""
+              )}</pre>`;
+            } else if (j.error) {
+              body.innerHTML = `<div style="color:#b91c1c;padding:8px">Preview error</div>`;
+            } else {
+              body.innerHTML = '<div style="padding:8px">No preview</div>';
+            }
+          } catch (err) {
+            body.innerHTML = `<div style="color:#b91c1c;padding:8px">Preview failed</div>`;
+          }
+        }
+        dropText.style.display = "none";
+      }
+
+      // Intercept form submission to show 'working' state and handle download
+      const form = document.getElementById("uploadForm");
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const status = document.getElementById("status");
+        const files = fileInput.files;
+        if (!files || files.length === 0) return;
+        const fd = new FormData();
+        // convert only first selected file
+        fd.append("file", files[0]);
+        convertBtn.disabled = true;
+        status.textContent = "Working...";
+        try {
+          const res = await fetch("/convert", { method: "POST", body: fd });
+          if (!res.ok) {
+            const txt = await res.text();
+            status.textContent = "Error: " + txt;
+            convertBtn.disabled = false;
+            return;
+          }
+          const blob = await res.blob();
+          const cd = res.headers.get("content-disposition") || "";
+          let filename = "converted.pptx";
+          const m = cd.match(/filename\*=UTF-8''(.+)|filename="?([^";]+)"?/);
+          if (m) filename = decodeURIComponent(m[1] || m[2] || filename);
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          status.textContent = "Done — download should start.";
+        } catch (err) {
+          status.textContent = "Convert failed";
+        }
+        convertBtn.disabled = false;
+      });
+
+      function escapeHtml(s) {
+        return (s || "").replace(
+          /[&<>\"]/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])
+        );
+      }
+    </script>
+  </body>
+</html>
