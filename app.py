@@ -226,6 +226,69 @@ def save_upload_temp(file_storage, suffix=''):
     return path
 
 
+def apply_font_to_paragraph(p, text, font_size_pt, font_family, spacing_mult, is_question=False):
+    """Apply font consistently by clearing paragraph and adding a fresh run with explicit font settings."""
+    # Clear existing content
+    p.clear()
+    # Add a run with explicit font settings
+    run = p.add_run()
+    run.text = text
+    # Set font properties directly on the run (most reliable method)
+    run.font.size = Pt(font_size_pt)
+    run.font.name = font_family
+    run.font.color.rgb = RGBColor(0, 0, 0)
+    run.font.bold = False
+    run.font.italic = False
+    # Also set on paragraph level as fallback
+    p.font.size = Pt(font_size_pt)
+    p.font.name = font_family
+    p.font.color.rgb = RGBColor(0, 0, 0)
+    p.font.bold = False
+    p.font.italic = False
+    # Spacing
+    if is_question:
+        p.space_after = Pt(int(8 * spacing_mult))
+        p.space_before = Pt(int(4 * spacing_mult))
+    else:
+        p.space_before = Pt(int(4 * spacing_mult))
+        p.space_after = Pt(int(4 * spacing_mult))
+
+
+def verify_and_fix_pptx(prs, font_family, question_font_pt, option_font_pt, answer_font_pt):
+    """
+    Scan all slides and fix any font inconsistencies.
+    Ensures all text uses the selected font and size.
+    """
+    for slide_idx, slide in enumerate(prs.slides):
+        for shape in slide.shapes:
+            if not hasattr(shape, "text_frame"):
+                continue
+            for paragraph in shape.text_frame.paragraphs:
+                for run in paragraph.runs:
+                    # Determine which font size this run should have
+                    text_lower = run.text.lower()
+                    
+                    # Detect what type of content this is
+                    if any(x in text_lower for x in ['answer:', 'answer ', 'answer_']):
+                        target_size = Pt(answer_font_pt)
+                    elif any(x in text_lower for x in ['a)', 'b)', 'c)', 'd)', 'a.', 'b.', 'c.', 'd.']):
+                        target_size = Pt(option_font_pt)
+                    else:
+                        target_size = Pt(question_font_pt)
+                    
+                    # Force consistent font properties
+                    if run.font.size != target_size:
+                        run.font.size = target_size
+                    if run.font.name != font_family:
+                        run.font.name = font_family
+                    if run.font.color.rgb != RGBColor(0, 0, 0):
+                        run.font.color.rgb = RGBColor(0, 0, 0)
+                    if run.font.bold:
+                        run.font.bold = False
+                    if run.font.italic:
+                        run.font.italic = False
+
+
 def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spacing=1.25):
     prs = Presentation()
     blank_layout = prs.slide_layouts[6]
@@ -248,11 +311,16 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
         tx = slide.shapes.add_textbox(left, top, width, height)
         tf = tx.text_frame
         p = tf.paragraphs[0]
-        p.text = "\n\n" + title + "\n\n"
+        # Use add_run for guaranteed font application
+        p.clear()
+        run = p.add_run()
+        run.text = "\n\n" + title + "\n\n"
+        run.font.size = Pt(min(40, base_font_size + 4))
+        run.font.name = font_family
+        run.font.color.rgb = RGBColor(0, 0, 0)
+        run.font.bold = False
+        run.font.italic = False
         p.alignment = PP_ALIGN.CENTER
-        p.font.size = Pt(min(40, base_font_size + 4))  # Title slightly larger but consistent
-        p.font.name = font_family
-        p.font.color.rgb = RGBColor(0, 0, 0)
 
     # Layout params
     # base margins
@@ -347,43 +415,50 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
             except Exception:
                 pass
             tfq.clear()
-            # set question paragraph with CONSISTENT font
+            # set question paragraph with CONSISTENT font using add_run
             p_q = tfq.paragraphs[0]
-            p_q.text = q_text
-            p_q.font.size = Pt(question_font_pt)
-            p_q.font.name = font_family
-            p_q.font.color.rgb = RGBColor(0, 0, 0)
+            p_q.clear()
+            run_q = p_q.add_run()
+            run_q.text = q_text
+            run_q.font.size = Pt(question_font_pt)
+            run_q.font.name = font_family
+            run_q.font.color.rgb = RGBColor(0, 0, 0)
+            run_q.font.bold = False
+            run_q.font.italic = False
             p_q.space_after = Pt(int(8 * spacing_mult))
             p_q.space_before = Pt(int(4 * spacing_mult))
             # append options or answer lines
             if q['type'] == 'mcq' and opts:
                 for opt in opts:
                     p = tfq.add_paragraph()
-                    p.text = opt
+                    run = p.add_run()
+                    run.text = opt
+                    run.font.size = Pt(option_font_pt)
+                    run.font.name = font_family
+                    run.font.color.rgb = RGBColor(0, 0, 0)
+                    run.font.bold = False
+                    run.font.italic = False
                     p.level = 0
-                    p.font.size = Pt(option_font_pt)
-                    p.font.name = font_family
-                    p.font.color.rgb = RGBColor(0, 0, 0)
                     p.space_before = Pt(int(4 * spacing_mult))
                     p.space_after = Pt(int(4 * spacing_mult))
             elif q['type'] == 'fill':
                 p = tfq.add_paragraph()
-                if existing_answer:
-                    p.text = existing_answer
-                else:
-                    p.text = 'Answer: __________________________'
-                p.font.size = Pt(answer_font_pt)
-                p.font.name = font_family
-                p.font.color.rgb = RGBColor(0, 0, 0)
+                run = p.add_run()
+                run.text = existing_answer if existing_answer else 'Answer: __________________________'
+                run.font.size = Pt(answer_font_pt)
+                run.font.name = font_family
+                run.font.color.rgb = RGBColor(0, 0, 0)
+                run.font.bold = False
+                run.font.italic = False
             else:
                 p = tfq.add_paragraph()
-                if existing_answer:
-                    p.text = existing_answer
-                else:
-                    p.text = 'Answer:'
-                p.font.size = Pt(answer_font_pt)
-                p.font.name = font_family
-                p.font.color.rgb = RGBColor(0, 0, 0)
+                run = p.add_run()
+                run.text = existing_answer if existing_answer else 'Answer:'
+                run.font.size = Pt(answer_font_pt)
+                run.font.name = font_family
+                run.font.color.rgb = RGBColor(0, 0, 0)
+                run.font.bold = False
+                run.font.italic = False
         else:
             # Content too long - split into chunks across multiple slides
             q_chunks = split_text_to_fit(q_text, question_font_pt, usable_width_in, usable_height_in)
@@ -411,10 +486,14 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
                     pass
                 tfq.clear()
                 p_q = tfq.paragraphs[0]
-                p_q.text = chunk
-                p_q.font.size = Pt(question_font_pt)
-                p_q.font.name = font_family
-                p_q.font.color.rgb = RGBColor(0, 0, 0)
+                p_q.clear()
+                run_q = p_q.add_run()
+                run_q.text = chunk
+                run_q.font.size = Pt(question_font_pt)
+                run_q.font.name = font_family
+                run_q.font.color.rgb = RGBColor(0, 0, 0)
+                run_q.font.bold = False
+                run_q.font.italic = False
                 p_q.space_after = Pt(int(8 * spacing_mult))
                 p_q.space_before = Pt(int(4 * spacing_mult))
 
@@ -422,32 +501,38 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
                     if q['type'] == 'mcq' and opts:
                         for opt in opts:
                             p = tfq.add_paragraph()
-                            p.text = opt
+                            run = p.add_run()
+                            run.text = opt
+                            run.font.size = Pt(option_font_pt)
+                            run.font.name = font_family
+                            run.font.color.rgb = RGBColor(0, 0, 0)
+                            run.font.bold = False
+                            run.font.italic = False
                             p.level = 0
-                            p.font.size = Pt(option_font_pt)
-                            p.font.name = font_family
-                            p.font.color.rgb = RGBColor(0, 0, 0)
                             p.space_before = Pt(int(4 * spacing_mult))
                             p.space_after = Pt(int(4 * spacing_mult))
                     elif q['type'] == 'fill':
                         p = tfq.add_paragraph()
-                        if existing_answer:
-                            p.text = existing_answer
-                        else:
-                            p.text = 'Answer: __________________________'
-                        p.font.size = Pt(answer_font_pt)
-                        p.font.name = font_family
-                        p.font.color.rgb = RGBColor(0, 0, 0)
+                        run = p.add_run()
+                        run.text = existing_answer if existing_answer else 'Answer: __________________________'
+                        run.font.size = Pt(answer_font_pt)
+                        run.font.name = font_family
+                        run.font.color.rgb = RGBColor(0, 0, 0)
+                        run.font.bold = False
+                        run.font.italic = False
                     else:
                         p = tfq.add_paragraph()
-                        if existing_answer:
-                            p.text = existing_answer
-                        else:
-                            p.text = 'Answer:'
-                        p.font.size = Pt(answer_font_pt)
-                        p.font.name = font_family
-                        p.font.color.rgb = RGBColor(0, 0, 0)
+                        run = p.add_run()
+                        run.text = existing_answer if existing_answer else 'Answer:'
+                        run.font.size = Pt(answer_font_pt)
+                        run.font.name = font_family
+                        run.font.color.rgb = RGBColor(0, 0, 0)
+                        run.font.bold = False
+                        run.font.italic = False
 
+    # VERIFICATION STEP: Scan all slides and fix any font inconsistencies
+    verify_and_fix_pptx(prs, font_family, question_font_pt, option_font_pt, answer_font_pt)
+    
     bio = io.BytesIO()
     prs.save(bio)
     bio.seek(0)
@@ -489,12 +574,24 @@ def convert():
                 os.remove(p)
             except Exception:
                 pass
+    
+    # Parse form parameters with proper type conversion
+    font_family = request.form.get('fontFamily', 'Calibri')
+    try:
+        font_size = int(request.form.get('fontSize', '36'))
+    except (ValueError, TypeError):
+        font_size = 36
+    try:
+        line_spacing = float(request.form.get('lineSpacing', '1.25'))
+    except (ValueError, TypeError):
+        line_spacing = 1.25
+    
     pptx_io = create_pptx(
         title, 
         questions,
-        font_family=request.form.get('fontFamily', 'Calibri'),
-        font_size=request.form.get('fontSize', '36'),
-        line_spacing=request.form.get('lineSpacing', '1.25')
+        font_family=font_family,
+        font_size=font_size,
+        line_spacing=line_spacing
     )
     # Use uploaded file's base name for download (sanitized), preserve .pptx
     base = os.path.splitext(filename)[0] if filename else ''

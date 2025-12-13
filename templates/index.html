@@ -113,6 +113,17 @@
       .info-box li {
         margin-bottom: 4px;
       }
+      /* Header Navigation */
+      header a {
+        transition: opacity 0.2s ease;
+      }
+      header a:hover:not([style*="background"]) {
+        opacity: 0.8;
+      }
+      header a[style*="background"]:hover {
+        opacity: 0.95;
+        transform: translateY(-1px);
+      }
       /* Spinner animation */
       .spinner {
         width: 16px;
@@ -153,7 +164,97 @@
     </style>
   </head>
   <body>
-    <div class="card">
+    <!-- Navigation Header inspired by CITCD -->
+    <header
+      style="
+        background: linear-gradient(135deg, #1a472a 0%, #2d5a3d 100%);
+        padding: 16px 0;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        position: sticky;
+        top: 0;
+        z-index: 1000;
+      "
+    >
+      <div
+        style="
+          max-width: 1200px;
+          margin: 0 auto;
+          padding: 0 20px;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        "
+      >
+        <!-- Logo Section -->
+        <div style="display: flex; align-items: center; gap: 12px">
+          <img
+            src="/static/images/logo.png"
+            alt="CITCD"
+            style="height: 50px; width: auto"
+          />
+          <div style="color: white">
+            <div style="font-weight: 700; font-size: 14px">CITCD</div>
+            <div style="font-size: 11px; opacity: 0.9">Quiz Converter</div>
+          </div>
+        </div>
+
+        <!-- Navigation Menu -->
+        <nav style="display: flex; gap: 24px; align-items: center">
+          <a
+            href="#home"
+            style="
+              color: white;
+              text-decoration: none;
+              font-size: 14px;
+              font-weight: 500;
+              transition: opacity 0.2s;
+            "
+            >Home</a
+          >
+          <a
+            href="https://www.citcd.org/about"
+            target="_blank"
+            style="
+              color: white;
+              text-decoration: none;
+              font-size: 14px;
+              font-weight: 500;
+              transition: opacity 0.2s;
+            "
+            >About CITCD</a
+          >
+          <a
+            href="https://www.citcd.org/abraar-academy"
+            target="_blank"
+            style="
+              color: white;
+              text-decoration: none;
+              font-size: 14px;
+              font-weight: 500;
+              transition: opacity 0.2s;
+            "
+            >Programs</a
+          >
+          <a
+            href="https://www.citcd.org/donate"
+            target="_blank"
+            style="
+              color: white;
+              background: #ff6b35;
+              padding: 8px 16px;
+              border-radius: 6px;
+              text-decoration: none;
+              font-size: 14px;
+              font-weight: 600;
+            "
+            >Donate</a
+          >
+        </nav>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <div class="card" style="margin-top: 40px">
       <!-- Hero Banner -->
       <div
         class="hero"
@@ -268,7 +369,7 @@
               <option value="Tahoma">Tahoma</option>
               <option value="Trebuchet MS">Trebuchet MS</option>
               <option value="Palatino Linotype">Palatino Linotype</option>
-              <option value="Lucida Handwriting">Lucida Handwriting</option>
+              <option value="Lucida Calligraphy">Lucida Calligraphy</option>
               <option value="Brush Script MT">Brush Script MT</option>
             </select>
           </div>
