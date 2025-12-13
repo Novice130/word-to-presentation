@@ -230,9 +230,14 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
     prs = Presentation()
     blank_layout = prs.slide_layouts[6]
     
-    # Convert parameters
+    # Convert parameters - USE CONSISTENT SIZES ACROSS ALL SLIDES
     base_font_size = int(font_size)
     spacing_mult = float(line_spacing)
+    
+    # Fixed font sizes based on user selection (consistent across all slides)
+    question_font_pt = base_font_size
+    option_font_pt = max(16, int(base_font_size * 0.72))
+    answer_font_pt = max(18, int(base_font_size * 0.6))
     
     # Title slide
     if title:
@@ -245,7 +250,7 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
         p = tf.paragraphs[0]
         p.text = "\n\n" + title + "\n\n"
         p.alignment = PP_ALIGN.CENTER
-        p.font.size = Pt(40)
+        p.font.size = Pt(min(40, base_font_size + 4))  # Title slightly larger but consistent
         p.font.name = font_family
         p.font.color.rgb = RGBColor(0, 0, 0)
 
@@ -292,15 +297,9 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
             chunks.append(' '.join(cur))
         return chunks
 
-    # Question slides
+    # Question slides - use CONSISTENT font sizes
     for q in questions:
         slide = prs.slides.add_slide(blank_layout)
-
-        # Start with preferred font sizes and reduce if content doesn't fit
-        preferred_q_pt = base_font_size
-        min_q_pt = max(16, base_font_size - 16)
-        preferred_opt_pt = max(16, int(base_font_size * 0.72))
-        min_opt_pt = 14
 
         q_text = q.get('question', '')
         opts = q.get('options', []) if q.get('type') == 'mcq' else []
@@ -316,48 +315,21 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
                 existing_answer = '\n'.join(tail_lines).strip()
             q_text = ' '.join(q_lines).strip()
 
-        q_pt = preferred_q_pt
-        opt_pt = preferred_opt_pt
-        fits = False
-        while q_pt >= min_q_pt:
-            # estimate heights
-            q_h = estimate_height_inches(q_text, q_pt, usable_width_in)
-            opts_h = 0.0
-            for o in opts:
-                opts_h += estimate_height_inches(o, opt_pt, usable_width_in)
-            blanks_h = 0.6 if q.get('type') in ('fill', 'short') else 0.0
-            total_h = q_h + opts_h + blanks_h
-            if total_h <= usable_height_in:
-                fits = True
-                break
-            # reduce sizes
-            q_pt -= 2
-            opt_pt = max(min_opt_pt, int(q_pt * 0.7))
-
         # apply pixel offsets
         place_left = left + extra_right
         place_top = top_margin + extra_down
 
-        # prepare combined text (question + options) to try to fit inside one textbox
+        # Calculate if content fits, if not split across slides
         combined = q_text
         if q['type'] == 'mcq' and opts:
             combined = combined + '\n' + '\n'.join(opts)
         elif q['type'] in ('fill', 'short'):
-            # include existing answer if present for estimation, otherwise placeholder
             combined = combined + '\n' + (existing_answer or 'Answer:')
 
-        # first try to shrink font to fit in one textbox
-        q_pt_try = q_pt
-        fits_by_shrink = False
-        max_height_in = usable_height_in
-        while q_pt_try >= min_q_pt:
-            est_h = estimate_height_inches(combined, q_pt_try, usable_width_in)
-            if est_h <= max_height_in:
-                fits_by_shrink = True
-                break
-            q_pt_try -= 1
-
-        if fits_by_shrink:
+        est_h = estimate_height_inches(combined, question_font_pt, usable_width_in)
+        
+        # If content fits in one slide, render it; otherwise split
+        if est_h <= usable_height_in:
             # place everything in one textbox with reduced font
             question_height = Inches(max(0.6, est_h))
             txq = slide.shapes.add_textbox(place_left, place_top, prs.slide_width - left - right - extra_right, question_height)
@@ -375,10 +347,10 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
             except Exception:
                 pass
             tfq.clear()
-            # set question paragraph with consistent font
+            # set question paragraph with CONSISTENT font
             p_q = tfq.paragraphs[0]
             p_q.text = q_text
-            p_q.font.size = Pt(q_pt_try)
+            p_q.font.size = Pt(question_font_pt)
             p_q.font.name = font_family
             p_q.font.color.rgb = RGBColor(0, 0, 0)
             p_q.space_after = Pt(int(8 * spacing_mult))
@@ -389,7 +361,7 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
                     p = tfq.add_paragraph()
                     p.text = opt
                     p.level = 0
-                    p.font.size = Pt(max(min_opt_pt, int(q_pt_try * 0.7)))
+                    p.font.size = Pt(option_font_pt)
                     p.font.name = font_family
                     p.font.color.rgb = RGBColor(0, 0, 0)
                     p.space_before = Pt(int(4 * spacing_mult))
@@ -400,7 +372,7 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
                     p.text = existing_answer
                 else:
                     p.text = 'Answer: __________________________'
-                p.font.size = Pt(max(18, int(q_pt_try * 0.6)))
+                p.font.size = Pt(answer_font_pt)
                 p.font.name = font_family
                 p.font.color.rgb = RGBColor(0, 0, 0)
             else:
@@ -409,19 +381,19 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
                     p.text = existing_answer
                 else:
                     p.text = 'Answer:'
-                p.font.size = Pt(max(18, int(q_pt_try * 0.6)))
+                p.font.size = Pt(answer_font_pt)
                 p.font.name = font_family
                 p.font.color.rgb = RGBColor(0, 0, 0)
         else:
-            # cannot fit by shrinking; split into chunks (split by words) and create slides
-            q_chunks = split_text_to_fit(q_text, q_pt, usable_width_in, usable_height_in)
+            # Content too long - split into chunks across multiple slides
+            q_chunks = split_text_to_fit(q_text, question_font_pt, usable_width_in, usable_height_in)
             if not q_chunks:
                 q_chunks = ['']
 
             for ci, chunk in enumerate(q_chunks):
                 if ci > 0:
                     slide = prs.slides.add_slide(blank_layout)
-                chunk_h_in = estimate_height_inches(chunk, q_pt, usable_width_in)
+                chunk_h_in = estimate_height_inches(chunk, question_font_pt, usable_width_in)
                 question_height = Inches(max(0.6, chunk_h_in))
                 txq = slide.shapes.add_textbox(place_left, place_top, prs.slide_width - left - right - extra_right, question_height)
                 tfq = txq.text_frame
@@ -440,7 +412,7 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
                 tfq.clear()
                 p_q = tfq.paragraphs[0]
                 p_q.text = chunk
-                p_q.font.size = Pt(q_pt)
+                p_q.font.size = Pt(question_font_pt)
                 p_q.font.name = font_family
                 p_q.font.color.rgb = RGBColor(0, 0, 0)
                 p_q.space_after = Pt(int(8 * spacing_mult))
@@ -452,7 +424,7 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
                             p = tfq.add_paragraph()
                             p.text = opt
                             p.level = 0
-                            p.font.size = Pt(opt_pt)
+                            p.font.size = Pt(option_font_pt)
                             p.font.name = font_family
                             p.font.color.rgb = RGBColor(0, 0, 0)
                             p.space_before = Pt(int(4 * spacing_mult))
@@ -463,7 +435,7 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
                             p.text = existing_answer
                         else:
                             p.text = 'Answer: __________________________'
-                        p.font.size = Pt(max(18, int(q_pt * 0.6)))
+                        p.font.size = Pt(answer_font_pt)
                         p.font.name = font_family
                         p.font.color.rgb = RGBColor(0, 0, 0)
                     else:
@@ -472,7 +444,7 @@ def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spac
                             p.text = existing_answer
                         else:
                             p.text = 'Answer:'
-                        p.font.size = Pt(max(18, int(q_pt * 0.6)))
+                        p.font.size = Pt(answer_font_pt)
                         p.font.name = font_family
                         p.font.color.rgb = RGBColor(0, 0, 0)
 
