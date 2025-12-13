@@ -11,40 +11,91 @@ from docx import Document
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
+from pptx.dml.color import RGBColor
 import PyPDF2
 
 app = Flask(__name__)
 
+# Pattern to detect question numbers like "1.", "1)", "Q1", "Q.1", "(1)", etc.
+QUESTION_NUM_PATTERN = re.compile(r'^\s*(?:Q\.?\s*)?(\d{1,3})\s*[.):]')
+# Pattern for option labels (A., a), A), etc.)
+OPTION_LABEL_PATTERN = re.compile(r'^\s*([A-Da-d])\s*[.)]\s*')
+# Inline options: e.g. "A) ... B) ... C) ... D) ..."
+INLINE_OPTIONS_PATTERN = re.compile(r'([A-Da-d])\s*[.)]\s*', re.IGNORECASE)
+
 
 def split_into_blocks(doc):
+    """Split document paragraphs into question blocks, handling both blank-line and question-number delimiters."""
     paragraphs = [p.text.rstrip() for p in doc.paragraphs]
+    return _split_lines_into_blocks(paragraphs)
+
+
+def _split_lines_into_blocks(lines):
+    """Given a list of text lines, split into question blocks."""
     blocks = []
     buf = []
-    for p in paragraphs:
-        if p.strip() == "":
+    for line in lines:
+        stripped = line.strip()
+        if stripped == "":
             if buf:
                 blocks.append("\n".join(buf).strip())
                 buf = []
-        else:
-            buf.append(p)
+            continue
+        # Check if this line starts a new question (has question number at start)
+        if QUESTION_NUM_PATTERN.match(stripped):
+            if buf:
+                blocks.append("\n".join(buf).strip())
+                buf = []
+        buf.append(line)
     if buf:
         blocks.append("\n".join(buf).strip())
     return blocks
 
 
 def split_text_blocks(text):
-    pieces = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
-    return pieces
+    """Split raw text (e.g. from PDF) into question blocks."""
+    lines = text.splitlines()
+    return _split_lines_into_blocks(lines)
+
+
+def _parse_inline_options(text):
+    """If text contains inline options like 'A) x B) y ...', extract them."""
+    # Find all option labels
+    matches = list(INLINE_OPTIONS_PATTERN.finditer(text))
+    if len(matches) < 2:
+        return None  # not enough labels
+    options = []
+    for i, m in enumerate(matches):
+        label = m.group(1).upper()
+        start = m.end()
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        content = text[start:end].strip().rstrip(',;')
+        if content:
+            options.append(f"{label}) {content}")
+    return options if len(options) >= 2 else None
 
 
 def classify_block(block):
+    """Classify a block as MCQ, fill-in, or short answer."""
     lines = [l.rstrip() for l in block.splitlines() if l.strip()]
-    # match options like: A.  a)  a.)  A )  a. )
-    option_pattern = re.compile(r'^\s*([A-Za-z])\s*(?:[.\)])+\s*(.*)$')
+    if not lines:
+        return {'type': 'short', 'question': ''}
+
+    # Check for inline options in entire block text
+    full_text = ' '.join(lines)
+    inline_opts = _parse_inline_options(full_text)
+    if inline_opts:
+        # Extract question text before first option
+        first_match = INLINE_OPTIONS_PATTERN.search(full_text)
+        q_text = full_text[:first_match.start()].strip() if first_match else full_text
+        return {'type': 'mcq', 'question': q_text, 'options': inline_opts}
+
+    # Match options on separate lines like: A.  a)  a.)  A )  a. )
+    option_pattern = re.compile(r'^\s*([A-Da-d])\s*(?:[.)])+\s*(.*)$')
     has_options = any(option_pattern.match(l) for l in lines)
     has_blank = any('_' in l for l in lines)
+
     if has_options:
-        # separate question (lines before first option) and options
         q_lines = []
         options = []
         for l in lines:
@@ -52,7 +103,6 @@ def classify_block(block):
             if m:
                 label = m.group(1).upper()
                 content = m.group(2).strip()
-                # reattach label as 'A) ' prefix to preserve labels in output
                 options.append(f"{label}) {content}")
             else:
                 if not options:
@@ -191,16 +241,18 @@ def create_pptx(title, questions):
         p.text = "\n\n" + title + "\n\n"
         p.alignment = PP_ALIGN.CENTER
         p.font.size = Pt(40)
+        p.font.name = 'Calibri'
+        p.font.color.rgb = RGBColor(0, 0, 0)
 
     # Layout params
     # base margins
     left = Inches(0.6)
     right = Inches(0.6)
     top_margin = Inches(0.4)
-    # user requested small pixel offsets: 20px right, 30px down
+    # user requested small pixel offsets: 20px right, 80px down (moved further down)
     px_to_in = 1.0 / 96.0
     extra_right = Inches(20 * px_to_in)
-    extra_down = Inches(30 * px_to_in)
+    extra_down = Inches(80 * px_to_in)  # increased from 30 to 80
     bottom_margin = Inches(0.6)
     usable_width_in = (prs.slide_width - left - right) / Inches(1)
     usable_height_in = (prs.slide_height - top_margin - bottom_margin) / Inches(1)
@@ -318,11 +370,14 @@ def create_pptx(title, questions):
             except Exception:
                 pass
             tfq.clear()
-            # set question paragraph
+            # set question paragraph with consistent font
             p_q = tfq.paragraphs[0]
             p_q.text = q_text
             p_q.font.size = Pt(q_pt_try)
-            p_q.space_after = Pt(2)
+            p_q.font.name = 'Calibri'
+            p_q.font.color.rgb = RGBColor(0, 0, 0)
+            p_q.space_after = Pt(8)  # good line spacing
+            p_q.space_before = Pt(4)
             # append options or answer lines
             if q['type'] == 'mcq' and opts:
                 for opt in opts:
@@ -330,8 +385,10 @@ def create_pptx(title, questions):
                     p.text = opt
                     p.level = 0
                     p.font.size = Pt(max(min_opt_pt, int(q_pt_try * 0.7)))
-                    p.space_before = Pt(0)
-                    p.space_after = Pt(0)
+                    p.font.name = 'Calibri'
+                    p.font.color.rgb = RGBColor(0, 0, 0)
+                    p.space_before = Pt(4)
+                    p.space_after = Pt(4)
             elif q['type'] == 'fill':
                 p = tfq.add_paragraph()
                 if existing_answer:
@@ -339,6 +396,8 @@ def create_pptx(title, questions):
                 else:
                     p.text = 'Answer: __________________________'
                 p.font.size = Pt(max(18, int(q_pt_try * 0.6)))
+                p.font.name = 'Calibri'
+                p.font.color.rgb = RGBColor(0, 0, 0)
             else:
                 p = tfq.add_paragraph()
                 if existing_answer:
@@ -346,6 +405,8 @@ def create_pptx(title, questions):
                 else:
                     p.text = 'Answer:'
                 p.font.size = Pt(max(18, int(q_pt_try * 0.6)))
+                p.font.name = 'Calibri'
+                p.font.color.rgb = RGBColor(0, 0, 0)
         else:
             # cannot fit by shrinking; split into chunks (split by words) and create slides
             q_chunks = split_text_to_fit(q_text, q_pt, usable_width_in, usable_height_in)
@@ -375,7 +436,10 @@ def create_pptx(title, questions):
                 p_q = tfq.paragraphs[0]
                 p_q.text = chunk
                 p_q.font.size = Pt(q_pt)
-                p_q.space_after = Pt(2)
+                p_q.font.name = 'Calibri'
+                p_q.font.color.rgb = RGBColor(0, 0, 0)
+                p_q.space_after = Pt(8)
+                p_q.space_before = Pt(4)
 
                 if ci == len(q_chunks) - 1:
                     if q['type'] == 'mcq' and opts:
@@ -384,8 +448,10 @@ def create_pptx(title, questions):
                             p.text = opt
                             p.level = 0
                             p.font.size = Pt(opt_pt)
-                            p.space_before = Pt(0)
-                            p.space_after = Pt(0)
+                            p.font.name = 'Calibri'
+                            p.font.color.rgb = RGBColor(0, 0, 0)
+                            p.space_before = Pt(4)
+                            p.space_after = Pt(4)
                     elif q['type'] == 'fill':
                         p = tfq.add_paragraph()
                         if existing_answer:
@@ -393,6 +459,8 @@ def create_pptx(title, questions):
                         else:
                             p.text = 'Answer: __________________________'
                         p.font.size = Pt(max(18, int(q_pt * 0.6)))
+                        p.font.name = 'Calibri'
+                        p.font.color.rgb = RGBColor(0, 0, 0)
                     else:
                         p = tfq.add_paragraph()
                         if existing_answer:
@@ -400,6 +468,8 @@ def create_pptx(title, questions):
                         else:
                             p.text = 'Answer:'
                         p.font.size = Pt(max(18, int(q_pt * 0.6)))
+                        p.font.name = 'Calibri'
+                        p.font.color.rgb = RGBColor(0, 0, 0)
 
     bio = io.BytesIO()
     prs.save(bio)
