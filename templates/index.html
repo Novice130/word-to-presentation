@@ -3,13 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>DOCX → PPTX Converter</title>
+    <title>Word → Presentation Converter</title>
     <style>
       body {
         font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto,
           "Helvetica Neue", Arial;
-        max-width: 760px;
+        max-width: 800px;
         margin: 40px auto;
+        padding: 0 16px;
         background: linear-gradient(180deg, #f7fbff, #ffffff);
         color: #0f172a;
       }
@@ -28,39 +29,132 @@
         cursor: pointer;
         margin: 12px 0;
         background: #fafafa;
-      }
-      .btn {
-        appearance: none;
-        border: 0;
-        padding: 10px 18px;
-        border-radius: 8px;
-        background: #2563eb;
-        color: #fff;
-        font-weight: 600;
-        cursor: pointer;
-        transition: transform 0.12s ease, box-shadow 0.12s ease;
-      }
-      .btn:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 8px 20px rgba(37, 99, 235, 0.18);
-      }
-      .btn:active {
-        transform: translateY(0);
+        transition: border-color 0.2s, background 0.2s;
       }
       .drop-area.highlight {
         border-color: #3b82f6;
         background: #f0f8ff;
       }
+      .btn {
+        appearance: none;
+        border: 0;
+        padding: 12px 24px;
+        border-radius: 8px;
+        background: linear-gradient(135deg, #2563eb, #4f46e5);
+        color: #fff;
+        font-weight: 600;
+        font-size: 15px;
+        cursor: pointer;
+        transition: transform 0.12s ease, box-shadow 0.12s ease;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .btn:hover:not(:disabled) {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(37, 99, 235, 0.22);
+      }
+      .btn:active:not(:disabled) {
+        transform: translateY(0);
+      }
+      .btn:disabled {
+        opacity: 0.7;
+        cursor: not-allowed;
+      }
       input[type="file"] {
         display: none;
       }
-      button {
-        padding: 10px 14px;
+      select,
+      input[type="number"] {
+        padding: 8px 12px;
+        border: 1px solid #d1d5db;
+        border-radius: 6px;
+        font-size: 14px;
+        background: #fff;
+      }
+      select:focus,
+      input[type="number"]:focus {
+        outline: none;
+        border-color: #3b82f6;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+      }
+      .options-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 16px;
+        margin: 16px 0;
+      }
+      .option-group label {
+        display: block;
+        font-weight: 600;
+        font-size: 13px;
+        color: #475569;
+        margin-bottom: 6px;
+      }
+      .info-box {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 16px;
+        margin: 16px 0;
+      }
+      .info-box h3 {
+        margin: 0 0 10px;
+        font-size: 15px;
+        color: #1e293b;
+      }
+      .info-box ul {
+        margin: 0;
+        padding-left: 20px;
+        font-size: 14px;
+        color: #475569;
+        line-height: 1.7;
+      }
+      .info-box li {
+        margin-bottom: 4px;
+      }
+      /* Spinner animation */
+      .spinner {
+        width: 16px;
+        height: 16px;
+        border: 2px solid rgba(255, 255, 255, 0.3);
+        border-top-color: #fff;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      /* Progress bar */
+      .progress-container {
+        display: none;
+        margin-top: 12px;
+      }
+      .progress-bar {
+        height: 6px;
+        background: #e2e8f0;
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      .progress-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+        width: 0%;
+        transition: width 0.3s ease;
+      }
+      .progress-text {
+        font-size: 13px;
+        color: #64748b;
+        margin-top: 6px;
+        text-align: center;
       }
     </style>
   </head>
   <body>
     <div class="card">
+      <!-- Hero Banner -->
       <div
         class="hero"
         style="
@@ -69,158 +163,198 @@
           background-position: center;
           border-radius: 8px;
           overflow: hidden;
-          margin-bottom: 18px;
+          margin-bottom: 20px;
         "
       >
         <div
           style="
             background: linear-gradient(
               180deg,
-              rgba(0, 0, 0, 0.35),
-              rgba(0, 0, 0, 0.1)
+              rgba(0, 0, 0, 0.4),
+              rgba(0, 0, 0, 0.15)
             );
-            padding: 36px;
+            padding: 40px 36px;
             color: #fff;
           "
         >
-          <h1 style="margin: 0; font-size: 32px; letter-spacing: 0.2px">
+          <h1 style="margin: 0; font-size: 34px; letter-spacing: 0.2px">
             Word → Presentation
           </h1>
-          <p class="subtitle" style="margin: 6px 0 0; opacity: 0.95">
-            Turn quizzes and worksheets into presentation slides
+          <p style="margin: 8px 0 0; opacity: 0.95; font-size: 16px">
+            Convert quizzes and worksheets into professional presentation slides
           </p>
         </div>
       </div>
-      <p>
-        Upload a Word (`.docx`/`.doc`) or PDF file containing questions (MCQ,
-        fill-in, short answers). Each question becomes a slide; title text is
-        placed on a separate title slide. The app previews files and converts to
-        PPTX.
-      </p>
+
+      <!-- Info Box with Requirements -->
+      <div class="info-box">
+        <h3>📋 How It Works</h3>
+        <ul>
+          <li>
+            <strong>Upload</strong> a Word (.docx, .doc) or PDF file containing
+            questions
+          </li>
+          <li>
+            <strong>Each question</strong> is automatically placed on its own
+            slide
+          </li>
+          <li>
+            <strong>Title text</strong> (if present) goes on a separate title
+            slide
+          </li>
+          <li>
+            <strong>MCQ options</strong> are detected and formatted (works with
+            inline or multi-line options)
+          </li>
+        </ul>
+        <h3 style="margin-top: 14px">✅ For Best Results</h3>
+        <ul>
+          <li>
+            Number your questions (e.g., "1.", "Q1)", "(1)") for accurate
+            splitting
+          </li>
+          <li>Use standard option labels: A), B), C), D) or a., b., c., d.</li>
+          <li>Separate questions with blank lines if not numbered</li>
+          <li>Keep the title short (≤30 words) at the top of the document</li>
+        </ul>
+      </div>
+
+      <!-- Upload Form -->
       <form
         id="uploadForm"
         action="/convert"
         method="post"
         enctype="multipart/form-data"
       >
-        <label for="file">Select .docx or .pdf file</label>
+        <label for="file" style="font-weight: 600; font-size: 14px"
+          >Select your file</label
+        >
         <div id="dropArea" class="drop-area">
-          <p id="dropText">
-            Drag & drop your .docx or .pdf file here, or click to browse
+          <p id="dropText" style="margin: 0; color: #64748b">
+            📄 Drag & drop your .docx, .doc, or .pdf file here<br />
+            <span style="font-size: 13px; opacity: 0.8"
+              >or click to browse</span
+            >
           </p>
           <input
             multiple
             type="file"
             name="file"
             id="file"
-            accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            accept=".docx,.doc,.pdf,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             required
           />
           <div
             id="fileInfo"
             style="
-              margin-top: 8px;
+              margin-top: 10px;
               color: #065f46;
               font-weight: 600;
               display: none;
             "
           ></div>
         </div>
+
+        <!-- Styling Options -->
+        <div class="options-grid">
+          <div class="option-group">
+            <label for="fontFamily">Font Style</label>
+            <select id="fontFamily" name="fontFamily" style="width: 100%">
+              <option value="Calibri">Calibri (Default)</option>
+              <option value="Arial">Arial</option>
+              <option value="Times New Roman">Times New Roman</option>
+              <option value="Georgia">Georgia</option>
+              <option value="Verdana">Verdana</option>
+              <option value="Tahoma">Tahoma</option>
+              <option value="Trebuchet MS">Trebuchet MS</option>
+              <option value="Palatino Linotype">Palatino Linotype</option>
+              <option value="Lucida Handwriting">Lucida Handwriting</option>
+              <option value="Brush Script MT">Brush Script MT</option>
+            </select>
+          </div>
+          <div class="option-group">
+            <label for="fontSize">Font Size (pt)</label>
+            <select id="fontSize" name="fontSize" style="width: 100%">
+              <option value="24">24 pt (Small)</option>
+              <option value="28">28 pt</option>
+              <option value="32">32 pt</option>
+              <option value="36" selected>36 pt (Default)</option>
+              <option value="40">40 pt</option>
+              <option value="44">44 pt (Large)</option>
+              <option value="48">48 pt</option>
+            </select>
+          </div>
+          <div class="option-group">
+            <label for="lineSpacing">Line Spacing</label>
+            <select id="lineSpacing" name="lineSpacing" style="width: 100%">
+              <option value="1.0">1.0 (Compact)</option>
+              <option value="1.15">1.15</option>
+              <option value="1.25" selected>1.25 (Default)</option>
+              <option value="1.5">1.5</option>
+              <option value="1.75">1.75</option>
+              <option value="2.0">2.0 (Double)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Preview Area -->
         <div
           id="preview"
           class="preview"
           style="
             display: none;
-            margin-top: 12px;
+            margin: 16px 0;
             padding: 12px;
-            border: 1px solid #eee;
-            border-radius: 6px;
-            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            background: #fafafa;
           "
         >
           <div
+            style="
+              font-weight: 600;
+              font-size: 13px;
+              margin-bottom: 10px;
+              color: #475569;
+            "
+          >
+            📑 File Preview
+          </div>
+          <div
             id="previewGrid"
             style="display: flex; flex-wrap: wrap; gap: 12px"
-          >
-            <div
-              style="
-                width: 240px;
-                border: 1px solid #eef2ff;
-                border-radius: 6px;
-                overflow: hidden;
-                background: #fff;
-                box-shadow: 0 6px 12px rgba(2, 6, 23, 0.04);
-              "
-            >
-              <div style="padding: 8px; font-size: 13px; font-weight: 600">
-                Sample slide
-              </div>
-              <div
-                style="
-                  height: 160px;
-                  display: flex;
-                  align-items: center;
-                  justify-content: center;
-                  background: #fafafa;
-                "
-              >
-                <img
-                  src="/static/images/thumb1.jpg"
-                  style="max-width: 100%; max-height: 100%"
-                />
-              </div>
-            </div>
-            <div
-              style="
-                width: 240px;
-                border: 1px solid #eef2ff;
-                border-radius: 6px;
-                overflow: hidden;
-                background: #fff;
-                box-shadow: 0 6px 12px rgba(2, 6, 23, 0.04);
-              "
-            >
-              <div style="padding: 8px; font-size: 13px; font-weight: 600">
-                Sample slide
-              </div>
-              <div
-                style="
-                  height: 160px;
-                  display: flex;
-                  align-items: center;
-                  justify-content: center;
-                  background: #fafafa;
-                "
-              >
-                <img
-                  src="/static/images/thumb2.jpg"
-                  style="max-width: 100%; max-height: 100%"
-                />
-              </div>
-            </div>
-          </div>
+          ></div>
         </div>
+
+        <!-- Convert Button -->
         <button id="convertBtn" type="submit" class="btn">
-          Convert to PPTX
+          <span id="btnText">Convert to PPTX</span>
+          <div id="btnSpinner" class="spinner" style="display: none"></div>
         </button>
-        <div
-          id="status"
-          style="
-            display: inline-block;
-            margin-left: 12px;
-            color: #0f172a;
-            font-weight: 600;
-          "
-        ></div>
+
+        <!-- Progress Bar -->
+        <div id="progressContainer" class="progress-container">
+          <div class="progress-bar">
+            <div id="progressFill" class="progress-fill"></div>
+          </div>
+          <div id="progressText" class="progress-text">Preparing...</div>
+        </div>
       </form>
     </div>
+
     <script>
       const dropArea = document.getElementById("dropArea");
       const fileInput = document.getElementById("file");
       const previewBox = document.getElementById("preview");
       const dropText = document.getElementById("dropText");
       const convertBtn = document.getElementById("convertBtn");
+      const btnText = document.getElementById("btnText");
+      const btnSpinner = document.getElementById("btnSpinner");
+      const progressContainer = document.getElementById("progressContainer");
+      const progressFill = document.getElementById("progressFill");
+      const progressText = document.getElementById("progressText");
 
+      // Drag and drop handlers
       ["dragenter", "dragover", "dragleave", "drop"].forEach((evt) =>
         dropArea.addEventListener(evt, (e) => {
           e.preventDefault();
@@ -252,30 +386,25 @@
         const grid = document.getElementById("previewGrid");
         if (!files.length) return;
         info.style.display = "block";
-        info.textContent = `Selected: ${files.length} file(s)`;
+        info.textContent = `✓ Selected: ${files.length} file(s)`;
         previewBox.style.display = "block";
-        grid.innerHTML = '<div style="width:100%">Generating previews...</div>';
+        grid.innerHTML =
+          '<div style="width:100%; color: #64748b; font-size: 13px">Generating previews...</div>';
 
         grid.innerHTML = "";
         for (const f of files) {
           const card = document.createElement("div");
-          card.style.width = "240px";
-          card.style.border = "1px solid #eef2ff";
-          card.style.borderRadius = "6px";
-          card.style.overflow = "hidden";
-          card.style.background = "#fff";
-          card.style.boxShadow = "0 6px 12px rgba(2,6,23,0.04)";
+          card.style.cssText =
+            "width:240px;border:1px solid #e2e8f0;border-radius:6px;overflow:hidden;background:#fff;box-shadow:0 4px 12px rgba(2,6,23,0.04)";
           const header = document.createElement("div");
-          header.style.padding = "8px";
-          header.style.fontSize = "13px";
-          header.style.fontWeight = "600";
+          header.style.cssText =
+            "padding:10px;font-size:13px;font-weight:600;background:#f8fafc;border-bottom:1px solid #e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
           header.textContent = f.name;
           const body = document.createElement("div");
-          body.style.height = "160px";
-          body.style.display = "flex";
-          body.style.alignItems = "center";
-          body.style.justifyContent = "center";
-          body.innerHTML = '<em style="color:#6b7280">Loading preview...</em>';
+          body.style.cssText =
+            "height:160px;display:flex;align-items:center;justify-content:center;background:#fff";
+          body.innerHTML =
+            '<em style="color:#94a3b8;font-size:13px">Loading...</em>';
           card.appendChild(header);
           card.appendChild(body);
           grid.appendChild(card);
@@ -290,46 +419,87 @@
                 j.url && j.url.startsWith("/") ? j.url : "/" + (j.url || "");
               body.innerHTML = `<iframe src="${url}" style="width:100%;height:100%;border:0"></iframe>`;
             } else if (j.type === "docx") {
-              body.innerHTML = `<pre style="white-space:pre-wrap;padding:8px;margin:0;font-family:inherit;font-size:12px;color:#0f172a">${escapeHtml(
+              body.innerHTML = `<pre style="white-space:pre-wrap;padding:10px;margin:0;font-family:inherit;font-size:11px;color:#334155;overflow:auto;max-height:160px">${escapeHtml(
                 j.text || ""
               )}</pre>`;
             } else if (j.error) {
-              body.innerHTML = `<div style="color:#b91c1c;padding:8px">Preview error</div>`;
+              body.innerHTML = `<div style="color:#dc2626;padding:10px;font-size:13px">⚠ Preview error</div>`;
             } else {
-              body.innerHTML = '<div style="padding:8px">No preview</div>';
+              body.innerHTML =
+                '<div style="padding:10px;color:#94a3b8;font-size:13px">No preview available</div>';
             }
           } catch (err) {
-            body.innerHTML = `<div style="color:#b91c1c;padding:8px">Preview failed</div>`;
+            body.innerHTML = `<div style="color:#dc2626;padding:10px;font-size:13px">⚠ Preview failed</div>`;
           }
         }
         dropText.style.display = "none";
       }
 
-      // Intercept form submission to show 'working' state and handle download
+      // Form submission with progress animation
       const form = document.getElementById("uploadForm");
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
-        const status = document.getElementById("status");
         const files = fileInput.files;
         if (!files || files.length === 0) return;
+
+        // Get styling options
+        const fontFamily = document.getElementById("fontFamily").value;
+        const fontSize = document.getElementById("fontSize").value;
+        const lineSpacing = document.getElementById("lineSpacing").value;
+
         const fd = new FormData();
-        // convert only first selected file
         fd.append("file", files[0]);
+        fd.append("fontFamily", fontFamily);
+        fd.append("fontSize", fontSize);
+        fd.append("lineSpacing", lineSpacing);
+
+        // Show loading state
         convertBtn.disabled = true;
-        status.textContent = "Working...";
+        btnText.textContent = "Converting...";
+        btnSpinner.style.display = "block";
+        progressContainer.style.display = "block";
+        progressFill.style.width = "0%";
+        progressText.textContent = "Reading file...";
+
+        // Simulate progress stages
+        const progressStages = [
+          { pct: 15, text: "Parsing document..." },
+          { pct: 35, text: "Detecting questions..." },
+          { pct: 55, text: "Creating slides..." },
+          { pct: 75, text: "Applying formatting..." },
+          { pct: 90, text: "Finalizing presentation..." },
+        ];
+        let stageIndex = 0;
+        const progressInterval = setInterval(() => {
+          if (stageIndex < progressStages.length) {
+            progressFill.style.width = progressStages[stageIndex].pct + "%";
+            progressText.textContent = progressStages[stageIndex].text;
+            stageIndex++;
+          }
+        }, 400);
+
         try {
           const res = await fetch("/convert", { method: "POST", body: fd });
+          clearInterval(progressInterval);
+
           if (!res.ok) {
             const txt = await res.text();
-            status.textContent = "Error: " + txt;
-            convertBtn.disabled = false;
+            progressFill.style.width = "100%";
+            progressFill.style.background = "#ef4444";
+            progressText.textContent = "Error: " + txt;
+            resetButton();
             return;
           }
+
+          progressFill.style.width = "100%";
+          progressText.textContent = "Download starting...";
+
           const blob = await res.blob();
           const cd = res.headers.get("content-disposition") || "";
           let filename = "converted.pptx";
           const m = cd.match(/filename\*=UTF-8''(.+)|filename="?([^";]+)"?/);
           if (m) filename = decodeURIComponent(m[1] || m[2] || filename);
+
           const url = URL.createObjectURL(blob);
           const a = document.createElement("a");
           a.href = url;
@@ -338,16 +508,31 @@
           a.click();
           a.remove();
           URL.revokeObjectURL(url);
-          status.textContent = "Done — download should start.";
+
+          progressText.textContent = "✅ Download complete!";
+          setTimeout(() => {
+            progressContainer.style.display = "none";
+            progressFill.style.background =
+              "linear-gradient(90deg, #3b82f6, #8b5cf6)";
+          }, 2000);
         } catch (err) {
-          status.textContent = "Convert failed";
+          clearInterval(progressInterval);
+          progressFill.style.width = "100%";
+          progressFill.style.background = "#ef4444";
+          progressText.textContent = "Conversion failed. Please try again.";
         }
-        convertBtn.disabled = false;
+        resetButton();
       });
+
+      function resetButton() {
+        convertBtn.disabled = false;
+        btnText.textContent = "Convert to PPTX";
+        btnSpinner.style.display = "none";
+      }
 
       function escapeHtml(s) {
         return (s || "").replace(
-          /[&<>\"]/g,
+          /[&<>"]/g,
           (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])
         );
       }

@@ -226,9 +226,14 @@ def save_upload_temp(file_storage, suffix=''):
     return path
 
 
-def create_pptx(title, questions):
+def create_pptx(title, questions, font_family='Calibri', font_size=36, line_spacing=1.25):
     prs = Presentation()
     blank_layout = prs.slide_layouts[6]
+    
+    # Convert parameters
+    base_font_size = int(font_size)
+    spacing_mult = float(line_spacing)
+    
     # Title slide
     if title:
         slide = prs.slides.add_slide(blank_layout)
@@ -241,7 +246,7 @@ def create_pptx(title, questions):
         p.text = "\n\n" + title + "\n\n"
         p.alignment = PP_ALIGN.CENTER
         p.font.size = Pt(40)
-        p.font.name = 'Calibri'
+        p.font.name = font_family
         p.font.color.rgb = RGBColor(0, 0, 0)
 
     # Layout params
@@ -292,10 +297,10 @@ def create_pptx(title, questions):
         slide = prs.slides.add_slide(blank_layout)
 
         # Start with preferred font sizes and reduce if content doesn't fit
-        preferred_q_pt = 36
-        min_q_pt = 20
-        preferred_opt_pt = 26
-        min_opt_pt = 16
+        preferred_q_pt = base_font_size
+        min_q_pt = max(16, base_font_size - 16)
+        preferred_opt_pt = max(16, int(base_font_size * 0.72))
+        min_opt_pt = 14
 
         q_text = q.get('question', '')
         opts = q.get('options', []) if q.get('type') == 'mcq' else []
@@ -374,10 +379,10 @@ def create_pptx(title, questions):
             p_q = tfq.paragraphs[0]
             p_q.text = q_text
             p_q.font.size = Pt(q_pt_try)
-            p_q.font.name = 'Calibri'
+            p_q.font.name = font_family
             p_q.font.color.rgb = RGBColor(0, 0, 0)
-            p_q.space_after = Pt(8)  # good line spacing
-            p_q.space_before = Pt(4)
+            p_q.space_after = Pt(int(8 * spacing_mult))
+            p_q.space_before = Pt(int(4 * spacing_mult))
             # append options or answer lines
             if q['type'] == 'mcq' and opts:
                 for opt in opts:
@@ -385,10 +390,10 @@ def create_pptx(title, questions):
                     p.text = opt
                     p.level = 0
                     p.font.size = Pt(max(min_opt_pt, int(q_pt_try * 0.7)))
-                    p.font.name = 'Calibri'
+                    p.font.name = font_family
                     p.font.color.rgb = RGBColor(0, 0, 0)
-                    p.space_before = Pt(4)
-                    p.space_after = Pt(4)
+                    p.space_before = Pt(int(4 * spacing_mult))
+                    p.space_after = Pt(int(4 * spacing_mult))
             elif q['type'] == 'fill':
                 p = tfq.add_paragraph()
                 if existing_answer:
@@ -396,7 +401,7 @@ def create_pptx(title, questions):
                 else:
                     p.text = 'Answer: __________________________'
                 p.font.size = Pt(max(18, int(q_pt_try * 0.6)))
-                p.font.name = 'Calibri'
+                p.font.name = font_family
                 p.font.color.rgb = RGBColor(0, 0, 0)
             else:
                 p = tfq.add_paragraph()
@@ -405,7 +410,7 @@ def create_pptx(title, questions):
                 else:
                     p.text = 'Answer:'
                 p.font.size = Pt(max(18, int(q_pt_try * 0.6)))
-                p.font.name = 'Calibri'
+                p.font.name = font_family
                 p.font.color.rgb = RGBColor(0, 0, 0)
         else:
             # cannot fit by shrinking; split into chunks (split by words) and create slides
@@ -436,10 +441,10 @@ def create_pptx(title, questions):
                 p_q = tfq.paragraphs[0]
                 p_q.text = chunk
                 p_q.font.size = Pt(q_pt)
-                p_q.font.name = 'Calibri'
+                p_q.font.name = font_family
                 p_q.font.color.rgb = RGBColor(0, 0, 0)
-                p_q.space_after = Pt(8)
-                p_q.space_before = Pt(4)
+                p_q.space_after = Pt(int(8 * spacing_mult))
+                p_q.space_before = Pt(int(4 * spacing_mult))
 
                 if ci == len(q_chunks) - 1:
                     if q['type'] == 'mcq' and opts:
@@ -448,10 +453,10 @@ def create_pptx(title, questions):
                             p.text = opt
                             p.level = 0
                             p.font.size = Pt(opt_pt)
-                            p.font.name = 'Calibri'
+                            p.font.name = font_family
                             p.font.color.rgb = RGBColor(0, 0, 0)
-                            p.space_before = Pt(4)
-                            p.space_after = Pt(4)
+                            p.space_before = Pt(int(4 * spacing_mult))
+                            p.space_after = Pt(int(4 * spacing_mult))
                     elif q['type'] == 'fill':
                         p = tfq.add_paragraph()
                         if existing_answer:
@@ -459,7 +464,7 @@ def create_pptx(title, questions):
                         else:
                             p.text = 'Answer: __________________________'
                         p.font.size = Pt(max(18, int(q_pt * 0.6)))
-                        p.font.name = 'Calibri'
+                        p.font.name = font_family
                         p.font.color.rgb = RGBColor(0, 0, 0)
                     else:
                         p = tfq.add_paragraph()
@@ -468,7 +473,7 @@ def create_pptx(title, questions):
                         else:
                             p.text = 'Answer:'
                         p.font.size = Pt(max(18, int(q_pt * 0.6)))
-                        p.font.name = 'Calibri'
+                        p.font.name = font_family
                         p.font.color.rgb = RGBColor(0, 0, 0)
 
     bio = io.BytesIO()
@@ -512,7 +517,13 @@ def convert():
                 os.remove(p)
             except Exception:
                 pass
-    pptx_io = create_pptx(title, questions)
+    pptx_io = create_pptx(
+        title, 
+        questions,
+        font_family=request.form.get('fontFamily', 'Calibri'),
+        font_size=request.form.get('fontSize', '36'),
+        line_spacing=request.form.get('lineSpacing', '1.25')
+    )
     # Use uploaded file's base name for download (sanitized), preserve .pptx
     base = os.path.splitext(filename)[0] if filename else ''
     safe_base = secure_filename(base) or 'converted'
