@@ -2,3 +2,10 @@ Flask>=2.0
 python-docx>=0.8.11
 python-pptx>=0.6.21
 PyPDF2>=3.0.0
+Pillow>=9.0
+gunicorn>=20.1.0
+lxml>=4.9.0
+requests>=2.28Flask>=2.0
+python-docx>=0.8.11
+python-pptx>=0.6.21
+PyPDF2>=3.0.0
