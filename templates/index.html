@@ -10,7 +10,8 @@
           "Helvetica Neue", Arial;
         max-width: 800px;
         margin: 0 auto 40px;
-        padding: 0 16px;
+        /* add top padding to avoid content being hidden under fixed header */
+        padding: 84px 16px 0;
         background: linear-gradient(180deg, #f7fbff, #ffffff);
         color: #0f172a;
       }
@@ -239,33 +240,49 @@
         background: linear-gradient(135deg, #1a472a 0%, #2d5a3d 100%);
         padding: 16px 0;
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-        position: sticky;
+        position: fixed;
         top: 0;
+        left: 0;
+        right: 0;
         z-index: 1000;
       "
     >
+      <!-- absolute branding (logo + text) on the far left with comfortable spacing -->
+      <div
+        style="
+          position: absolute;
+          left: 16px;
+          top: 50%;
+          transform: translateY(-50%);
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          color: white;
+        "
+      >
+        <img
+          src="static/images/logo.png"
+          alt="CITCD"
+          style="height: 50px; width: auto; display: block"
+        />
+        <div style="line-height: 1">
+          <div style="font-weight: 700; font-size: 14px">CITCD</div>
+          <div style="font-size: 11px; opacity: 0.9">Quiz Converter</div>
+        </div>
+      </div>
       <div
         style="
           max-width: 1200px;
           margin: 0 auto;
-          padding: 0 20px;
+          /* remove left padding so logo moves further left */
+          padding: 0 20px 0 0;
           display: flex;
           justify-content: space-between;
           align-items: center;
         "
       >
-        <!-- Logo Section -->
-        <div style="display: flex; align-items: center; gap: 12px">
-          <img
-            src="static/images/logo.png"
-            alt="CITCD"
-            style="height: 50px; width: auto"
-          />
-          <div style="color: white">
-            <div style="font-weight: 700; font-size: 14px">CITCD</div>
-            <div style="font-size: 11px; opacity: 0.9">Quiz Converter</div>
-          </div>
-        </div>
+        <!-- spacer to reserve space for the absolute branding on the left -->
+        <div style="width: 200px" aria-hidden="true"></div>
 
         <!-- Navigation Menu -->
         <button
