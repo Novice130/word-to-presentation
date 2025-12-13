@@ -9,7 +9,7 @@
         font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto,
           "Helvetica Neue", Arial;
         max-width: 800px;
-        margin: 40px auto;
+        margin: 0 auto 40px;
         padding: 0 16px;
         background: linear-gradient(180deg, #f7fbff, #ffffff);
         color: #0f172a;
@@ -24,7 +24,12 @@
       .drop-area {
         border: 2px dashed #bbb;
         border-radius: 8px;
-        padding: 28px;
+        padding: 36px;
+        /* reduced height by ~60% total (from 220px to 108px) */
+        min-height: 108px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
         text-align: center;
         cursor: pointer;
         margin: 12px 0;
@@ -124,6 +129,70 @@
         opacity: 0.95;
         transform: translateY(-1px);
       }
+
+      /* Responsive header: show hamburger on small screens */
+      .nav-toggle {
+        display: none;
+        background: transparent;
+        border: 0;
+        color: white;
+        font-size: 20px;
+        cursor: pointer;
+        padding: 8px;
+      }
+
+      @media (max-width: 720px) {
+        header > div {
+          padding: 0 12px !important;
+        }
+        header div[style*="display: flex;"] {
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+        header img {
+          height: 36px;
+        }
+        header div[style*="font-weight: 700"] {
+          font-size: 12px;
+        }
+        header div[style*="font-size: 11px"] {
+          font-size: 9px;
+        }
+        nav {
+          display: none;
+          position: absolute;
+          right: 12px;
+          top: 56px;
+          background: white;
+          color: #0f172a;
+          border-radius: 8px;
+          padding: 12px;
+          box-shadow: 0 6px 20px rgba(2, 6, 23, 0.08);
+          z-index: 1001;
+        }
+        nav a {
+          display: block;
+          color: #0f172a !important;
+          padding: 8px 12px;
+          text-decoration: none;
+        }
+        nav a[style*="background"] {
+          background: #ff6b35 !important;
+          color: white !important;
+          border-radius: 6px;
+          margin-top: 4px;
+        }
+        .nav-toggle {
+          display: inline-flex;
+          align-items: center;
+          margin-left: auto;
+        }
+        header.open nav {
+          display: flex;
+          flex-direction: column;
+          min-width: 180px;
+        }
+      }
       /* Spinner animation */
       .spinner {
         width: 16px;
@@ -199,6 +268,13 @@
         </div>
 
         <!-- Navigation Menu -->
+        <button
+          class="nav-toggle"
+          id="navToggle"
+          aria-label="Toggle navigation"
+        >
+          ☰
+        </button>
         <nav style="display: flex; gap: 24px; align-items: center">
           <a
             href="#home"
@@ -285,39 +361,6 @@
             Convert quizzes and worksheets into professional presentation slides
           </p>
         </div>
-      </div>
-
-      <!-- Info Box with Requirements -->
-      <div class="info-box">
-        <h3>📋 How It Works</h3>
-        <ul>
-          <li>
-            <strong>Upload</strong> a Word (.docx, .doc) or PDF file containing
-            questions
-          </li>
-          <li>
-            <strong>Each question</strong> is automatically placed on its own
-            slide
-          </li>
-          <li>
-            <strong>Title text</strong> (if present) goes on a separate title
-            slide
-          </li>
-          <li>
-            <strong>MCQ options</strong> are detected and formatted (works with
-            inline or multi-line options)
-          </li>
-        </ul>
-        <h3 style="margin-top: 14px">✅ For Best Results</h3>
-        <ul>
-          <li>
-            Number your questions (e.g., "1.", "Q1)", "(1)") for accurate
-            splitting
-          </li>
-          <li>Use standard option labels: A), B), C), D) or a., b., c., d.</li>
-          <li>Separate questions with blank lines if not numbered</li>
-          <li>Keep the title short (≤30 words) at the top of the document</li>
-        </ul>
       </div>
 
       <!-- Upload Form -->
@@ -441,9 +484,52 @@
           <div id="progressText" class="progress-text">Preparing...</div>
         </div>
       </form>
+
+      <!-- Info Box with Requirements -->
+      <div class="info-box">
+        <h3>📋 How It Works</h3>
+        <ul>
+          <li>
+            <strong>Upload</strong> a Word (.docx, .doc) or PDF file containing
+            questions
+          </li>
+          <li>
+            <strong>Each question</strong> is automatically placed on its own
+            slide
+          </li>
+          <li>
+            <strong>Title text</strong> (if present) goes on a separate title
+            slide
+          </li>
+          <li>
+            <strong>MCQ options</strong> are detected and formatted (works with
+            inline or multi-line options)
+          </li>
+        </ul>
+        <h3 style="margin-top: 14px">✅ For Best Results</h3>
+        <ul>
+          <li>
+            Number your questions (e.g., "1.", "Q1)", "(1)") for accurate
+            splitting
+          </li>
+          <li>Use standard option labels: A), B), C), D) or a., b., c., d.</li>
+          <li>Separate questions with blank lines if not numbered</li>
+          <li>Keep the title short (≤30 words) at the top of the document</li>
+        </ul>
+      </div>
     </div>
 
     <script>
+      // small helper to toggle responsive nav on mobile
+      (function () {
+        const toggle = document.getElementById("navToggle");
+        const header = document.querySelector("header");
+        if (!toggle || !header) return;
+        toggle.addEventListener("click", () => {
+          header.classList.toggle("open");
+        });
+      })();
+
       const dropArea = document.getElementById("dropArea");
       const fileInput = document.getElementById("file");
       const previewBox = document.getElementById("preview");
